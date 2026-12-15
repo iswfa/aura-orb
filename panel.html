@@ -1,0 +1,777 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Aura Panel Window</title>
+<!-- Wails v3 宿主接入必开（取消下行注释以发送 wails:runtime:ready）：
+<script type="module">import "/wails/runtime.js";</script>
+-->
+<style>
+  :root {
+    /* 面板主题 Token（用户/宿主可自由覆写或调用 window.Panel.setTheme()） */
+    --panel-bg: #0c101e;
+    --panel-surface: rgba(255, 255, 255, 0.055);
+    --panel-surface-hover: rgba(255, 255, 255, 0.11);
+    --panel-border: rgba(255, 255, 255, 0.12);
+    --panel-input-bg: rgba(0, 0, 0, 0.34);
+    --panel-option-bg: #0d1224;
+    --panel-radius: 16px;
+    --panel-shadow: none; /* 透明 WebView2 默认无外阴影，防止边缘出现灰黑模糊层 */
+    --text-main: #f4f7ff;
+    --text-muted: rgba(210, 222, 255, 0.62);
+    --wake-word: "你好，小N"; /* 唤醒词 Token（可通过 setTheme({'--wake-word': ...}) 或 setWakeWord() 统一替换） */
+
+    /* 品牌状态流光色（与悬浮球保持一致，不建议改动） */
+    --c1: #38bdf8;
+    --c2: #6366f1;
+    --c3: #a855f7;
+    --glow-soft: rgba(139, 92, 246, 0.24);
+  }
+
+  [data-state="idle"]      { --c1: #38bdf8; --c2: #6366f1; --c3: #a855f7; }
+  [data-state="listen"]    { --c1: #22d3ee; --c2: #34d399; --c3: #38bdf8; }
+  [data-state="await"]     { --c1: #fbbf24; --c2: #f97316; --c3: #c084fc; }
+  [data-state="think"]     { --c1: #22d3ee; --c2: #818cf8; --c3: #e879f9; }
+  [data-state="speak"]     { --c1: #34d399; --c2: #38bdf8; --c3: #f472b6; }
+  [data-state="attention"] { --c1: #fb7185; --c2: #fb923c; --c3: #facc15; }
+  [data-state="error"]     { --c1: #ef4444; --c2: #dc2626; --c3: #a21caf; }
+
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+    background: transparent !important;
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+    color: var(--text-main);
+    user-select: none;
+  }
+
+  .panel-shell {
+    width: 100%;
+    height: auto;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .panel-card {
+    width: 100%;
+    flex: none;
+    height: auto;
+    max-height: 440px;
+    display: flex;
+    flex-direction: column;
+    background: var(--panel-bg);
+    border: 1px solid var(--panel-border);
+    border-radius: var(--panel-radius);
+    padding: 10px 11px 9px;
+    box-shadow: var(--panel-shadow), 0 1px 0 rgba(255, 255, 255, 0.06) inset;
+  }
+
+  .chat-header {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    margin-bottom: 8px; cursor: grab; touch-action: none; flex-shrink: 0;
+  }
+  .chat-header.dragging { cursor: grabbing; }
+
+  .chat-state-tag {
+    display: inline-flex; align-items: center; gap: 7px;
+    font-size: 12px; font-weight: 600; color: var(--text-main);
+  }
+  .chat-state-tag i {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--c1); box-shadow: 0 0 9px var(--c1); display: inline-block;
+    transition: background 0.25s ease, box-shadow 0.25s ease;
+  }
+
+  .chat-actions { display: flex; align-items: center; gap: 2px; }
+  .icon-btn {
+    border: none; background: transparent; color: var(--text-muted);
+    width: 26px; height: 26px; border-radius: 8px;
+    display: inline-flex; align-items: center; justify-content: center;
+    cursor: pointer; transition: background 0.18s ease, color 0.18s ease;
+  }
+  .icon-btn svg {
+    width: 14px; height: 14px; stroke: currentColor; stroke-width: 1.8;
+    fill: none; stroke-linecap: round; stroke-linejoin: round;
+  }
+  .icon-btn:hover { background: var(--panel-surface-hover); color: var(--text-main); }
+  .icon-btn.active { background: rgba(56, 189, 248, 0.16); color: #7dd3fc; }
+  .icon-btn.muted { color: rgba(251, 113, 133, 0.92); }
+
+  .panel-body {
+    flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column;
+    scrollbar-width: thin; scrollbar-color: rgba(255,255,255,0.16) transparent;
+  }
+
+  .settings-drawer {
+    display: none; background: rgba(255, 255, 255, 0.04);
+    border: 1px solid var(--panel-border); border-radius: 12px;
+    padding: 9px; margin-bottom: 8px; gap: 7px; flex-direction: column;
+  }
+  .settings-drawer.open { display: flex; }
+  .settings-row { display: flex; align-items: center; gap: 8px; }
+  .settings-label { font-size: 11px; color: var(--text-muted); width: 34px; flex-shrink: 0; }
+  .model-select {
+    flex: 1; min-width: 0; appearance: none; -webkit-appearance: none;
+    border: 1px solid var(--panel-border); background-color: rgba(255, 255, 255, 0.06);
+    color: var(--text-main); border-radius: 8px; padding: 5px 24px 5px 9px;
+    font-size: 11.5px; font-family: inherit; outline: none; cursor: pointer;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+    background-position: calc(100% - 11px) 52%, calc(100% - 7px) 52%;
+    background-size: 4px 4px, 4px 4px; background-repeat: no-repeat;
+  }
+  .model-select:focus { border-color: var(--c1); }
+  .model-select option { background: var(--panel-option-bg); color: var(--text-main); }
+
+  .wake-toggle { display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; color: var(--text-muted); padding-top: 2px; }
+  .switch-btn {
+    border: 1px solid var(--panel-border); background: rgba(255, 255, 255, 0.08);
+    width: 32px; height: 18px; border-radius: 999px; position: relative; cursor: pointer; padding: 0;
+    transition: background 0.2s ease, border-color 0.2s ease;
+  }
+  .switch-btn::after {
+    content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px;
+    border-radius: 50%; background: #cbd5e1; transition: transform 0.2s ease, background 0.2s ease;
+  }
+  .switch-btn.on { background: rgba(56, 189, 248, 0.35); border-color: rgba(56, 189, 248, 0.65); }
+  .switch-btn.on::after { transform: translateX(14px); background: #fff; }
+
+  .tool-pill {
+    display: none; flex-direction: column;
+    background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.22);
+    border-radius: 10px; padding: 5px 9px; margin-bottom: 7px; cursor: pointer;
+  }
+  .tool-pill.visible { display: flex; }
+  .tool-pill.done  { background: rgba(52, 211, 153, 0.09); border-color: rgba(52, 211, 153, 0.28); }
+  .tool-pill.error { background: rgba(244, 63, 94, 0.1);  border-color: rgba(244, 63, 94, 0.3); }
+  .tool-pill-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; }
+  .tool-pill-name { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tool-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--c1); flex-shrink: 0; animation: dotPulse 1.4s ease-in-out infinite; }
+  .tool-pill.done .tool-dot { background: #34d399; animation: none; }
+  .tool-pill.error .tool-dot { background: #fb7185; animation: none; }
+  .tool-pill-status { font-size: 10.5px; color: var(--text-muted); flex-shrink: 0; }
+  .tool-pill-detail {
+    display: none; margin-top: 5px; padding-top: 5px; border-top: 1px solid rgba(255,255,255,0.08);
+    font-size: 10.5px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    color: var(--text-muted); white-space: pre-wrap; word-break: break-all; max-height: 80px; overflow-y: auto;
+  }
+  .tool-pill.expanded .tool-pill-detail { display: block; }
+
+  .reply-box {
+    display: none; background: var(--panel-surface); border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 12px; padding: 8px 10px; margin-bottom: 8px;
+  }
+  .reply-box.visible { display: block; }
+  .reply-text { font-size: 12.5px; line-height: 1.5; color: var(--text-main); max-height: 110px; overflow-y: auto; white-space: pre-wrap; word-break: break-word; }
+  .reply-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; padding-top: 5px; border-top: 1px solid rgba(255,255,255,0.06); }
+  .text-action { border: none; background: transparent; color: var(--text-muted); font-size: 11px; cursor: pointer; padding: 1px 4px; border-radius: 5px; font-family: inherit; }
+  .text-action:hover { color: var(--text-main); background: rgba(255,255,255,0.08); }
+
+  .confirm-card {
+    display: none; background: rgba(251, 191, 36, 0.08); border: 1px solid rgba(251, 191, 36, 0.28);
+    border-radius: 12px; padding: 8px 10px; margin-bottom: 8px;
+  }
+  .confirm-card.visible { display: block; }
+  .confirm-title { font-size: 12px; font-weight: 600; color: #fde68a; margin-bottom: 3px; }
+  .confirm-summary { font-size: 11.5px; line-height: 1.45; color: var(--text-main); margin-bottom: 8px; }
+  .confirm-btns { display: flex; gap: 7px; }
+  .decision-btn {
+    flex: 1; border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 9px; padding: 6px 10px;
+    font-size: 11.5px; font-weight: 600; cursor: pointer; color: #fff;
+    background: linear-gradient(135deg, var(--c1), var(--c2)); font-family: inherit;
+  }
+  .decision-btn.secondary { background: rgba(255, 255, 255, 0.07); color: var(--text-main); }
+
+  .quick-row { display: flex; gap: 6px; margin-bottom: 8px; overflow-x: auto; scrollbar-width: none; flex-wrap: wrap; }
+  .quick-row.hidden { display: none; }
+  .chip {
+    flex-shrink: 0; border: 1px solid var(--panel-border); background: var(--panel-surface);
+    color: var(--text-muted); border-radius: 999px; padding: 4px 10px; font-size: 11px; cursor: pointer; font-family: inherit;
+  }
+  .chip:hover { background: var(--panel-surface-hover); color: var(--text-main); }
+
+  .panel-foot { margin-top: auto; flex-shrink: 0; padding-top: 6px; }
+  .chat-input-wrap {
+    display: flex; align-items: center; gap: 5px;
+    background: var(--panel-input-bg); border: 1px solid var(--panel-border);
+    border-radius: 999px; padding: 4px 5px;
+  }
+  .chat-input-wrap:focus-within { border-color: var(--c1); box-shadow: 0 0 0 2px var(--glow-soft); }
+  .mic-btn {
+    border: none; background: rgba(255, 255, 255, 0.06); color: var(--text-muted);
+    width: 28px; height: 28px; border-radius: 50%;
+    display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0;
+  }
+  .mic-btn svg { width: 14px; height: 14px; stroke: currentColor; stroke-width: 1.9; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  .mic-btn.wake-on { color: #7dd3fc; background: rgba(56, 189, 248, 0.14); }
+  .mic-btn.listening { color: #fff; background: linear-gradient(135deg, #34d399, #38bdf8); animation: micPulse 1.3s ease-out infinite; }
+  .chat-input {
+    flex: 1; min-width: 0; border: none; background: transparent; color: var(--text-main);
+    font-size: 12.5px; outline: none; font-family: inherit; padding: 0 3px;
+  }
+  .chat-input::placeholder { color: var(--text-muted); }
+  .send-btn {
+    border: none; height: 28px; padding: 0 13px; border-radius: 999px;
+    background: linear-gradient(135deg, var(--c1), var(--c2), var(--c3));
+    color: #fff; font-size: 12px; font-weight: 600; cursor: pointer; flex-shrink: 0; font-family: inherit;
+  }
+
+  .meta-bar { display: flex; align-items: center; justify-content: space-between; margin-top: 6px; padding: 0 3px; font-size: 10.5px; color: var(--text-muted); }
+  .model-pill {
+    border: none; background: transparent; color: var(--text-muted); font-size: 10.5px; font-family: inherit;
+    cursor: pointer; padding: 2px 5px; border-radius: 6px; max-width: 215px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .model-pill:hover { background: rgba(255,255,255,0.08); color: var(--text-main); }
+
+  @keyframes dotPulse { 0%, 100% { opacity: 0.55; transform: scale(0.9); } 50% { opacity: 1; transform: scale(1.15); } }
+  @keyframes micPulse { 0% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.55); } 100% { box-shadow: 0 0 0 9px rgba(56, 189, 248, 0); } }
+</style>
+</head>
+<body data-state="idle">
+  <div class="panel-shell">
+    <div class="panel-card">
+      <div class="chat-header" id="dragHeader" title="按住拖动独立面板窗口">
+        <div class="chat-state-tag"><i></i><span id="chatStateText">待机</span></div>
+        <div class="chat-actions">
+          <button class="icon-btn" id="btnToggleMute" title="播报静音开关">
+            <svg id="iconSpeakerOn" viewBox="0 0 24 24"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+            <svg id="iconSpeakerOff" viewBox="0 0 24 24" style="display:none"><path d="M11 5L6 9H2v6h4l5 4V5z"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
+          </button>
+          <button class="icon-btn" id="btnOpenMain" title="打开主窗口">
+            <svg viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="M21 3l-7 7"/><path d="M3 21l7-7"/></svg>
+          </button>
+          <button class="icon-btn" id="btnToggleSettings" title="模型与唤醒设置">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </button>
+          <button class="icon-btn" id="btnClosePanel" title="隐藏面板">
+            <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="panel-body">
+        <div class="settings-drawer" id="settingsDrawer">
+          <div class="settings-row">
+            <span class="settings-label">厂商</span>
+            <select class="model-select" id="providerSelect" title="AI 厂商"></select>
+          </div>
+          <div class="settings-row">
+            <span class="settings-label">模型</span>
+            <select class="model-select" id="modelSelect" title="模型"></select>
+          </div>
+          <div class="wake-toggle">
+            <span id="wakeLabel">语音唤醒</span>
+            <button type="button" class="switch-btn" id="btnWakeSwitch" aria-label="切换语音唤醒"></button>
+          </div>
+        </div>
+
+        <div class="tool-pill" id="toolPill" title="点击展开/收起详情">
+          <div class="tool-pill-head">
+            <span class="tool-pill-name"><i class="tool-dot"></i><span id="toolName"></span></span>
+            <span class="tool-pill-status" id="toolStatus"></span>
+          </div>
+          <div class="tool-pill-detail" id="toolDetail"></div>
+        </div>
+
+        <div class="reply-box" id="replyBox">
+          <div class="reply-text" id="replyText"></div>
+          <div class="reply-actions">
+            <button type="button" class="text-action" id="btnCopyReply">复制</button>
+            <button type="button" class="text-action" id="btnExpandDetail">展开详情</button>
+          </div>
+        </div>
+
+        <div class="confirm-card" id="confirmCard">
+          <div class="confirm-title" id="confirmTitle">需要确认操作</div>
+          <div class="confirm-summary" id="confirmSummary"></div>
+          <div class="confirm-btns">
+            <button type="button" class="decision-btn" id="btnApprove">确认执行</button>
+            <button type="button" class="decision-btn secondary" id="btnDismiss">取消</button>
+          </div>
+        </div>
+
+        <div class="quick-row hidden" id="quickRow"></div>
+      </div>
+
+      <div class="panel-foot">
+        <form class="chat-input-wrap" id="chatForm">
+          <button type="button" class="mic-btn" id="btnMic" title="点击语音输入 · 右键切换唤醒监听">
+            <svg viewBox="0 0 24 24"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+          </button>
+          <input class="chat-input" id="chatInput" type="text" placeholder="输入指令..." autocomplete="off" maxlength="2000">
+          <button class="send-btn" type="submit">发送</button>
+        </form>
+        <div class="meta-bar">
+          <button type="button" class="model-pill" id="modelPill" title="点击切换模型">Google Gemini · gemini-2.5-flash ▾</button>
+          <span id="wakeStateHint">唤醒已关</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  'use strict';
+
+  const STATE_LABELS = {
+    idle: '待机', listen: '聆听中', await: '等待确认',
+    think: '思考中', speak: '播报中', attention: '需要你处理', error: '发生异常'
+  };
+
+  let AI_PROVIDERS = {
+    openai:    { label: 'OpenAI',        models: ['gpt-4o', 'gpt-4o-mini', 'o3-mini'] },
+    anthropic: { label: 'Anthropic',     models: ['claude-3-7-sonnet', 'claude-3-5-haiku'] },
+    google:    { label: 'Google Gemini', models: ['gemini-2.5-flash', 'gemini-2.5-pro'] },
+    deepseek:  { label: 'DeepSeek',      models: ['deepseek-chat', 'deepseek-reasoner'] },
+    ollama:    { label: 'Ollama 本地',   models: ['qwen2.5:7b', 'llama3.2', 'deepseek-r1:8b'] },
+    custom:    { label: '自定义',        models: ['custom-model'] }
+  };
+
+  const body = document.body;
+  const dragHeader = document.getElementById('dragHeader');
+  const chatStateText = document.getElementById('chatStateText');
+  const settingsDrawer = document.getElementById('settingsDrawer');
+  const providerSelect = document.getElementById('providerSelect');
+  const modelSelect = document.getElementById('modelSelect');
+  const modelPill = document.getElementById('modelPill');
+  const toolPill = document.getElementById('toolPill');
+  const toolName = document.getElementById('toolName');
+  const toolStatus = document.getElementById('toolStatus');
+  const toolDetail = document.getElementById('toolDetail');
+  const replyBox = document.getElementById('replyBox');
+  const replyText = document.getElementById('replyText');
+  const confirmCard = document.getElementById('confirmCard');
+  const confirmTitle = document.getElementById('confirmTitle');
+  const confirmSummary = document.getElementById('confirmSummary');
+  const btnApprove = document.getElementById('btnApprove');
+  const btnDismiss = document.getElementById('btnDismiss');
+  const quickRow = document.getElementById('quickRow');
+  const chatForm = document.getElementById('chatForm');
+  const chatInput = document.getElementById('chatInput');
+  const btnMic = document.getElementById('btnMic');
+  const btnToggleMute = document.getElementById('btnToggleMute');
+  const iconSpeakerOn = document.getElementById('iconSpeakerOn');
+  const iconSpeakerOff = document.getElementById('iconSpeakerOff');
+  const btnWakeSwitch = document.getElementById('btnWakeSwitch');
+  const wakeStateHint = document.getElementById('wakeStateHint');
+  const wakeLabel = document.getElementById('wakeLabel');
+
+  let currentState = 'idle';
+  let stateBeforeListen = 'idle';
+  let selectedProvider = 'google';
+  let selectedModel = 'gemini-2.5-flash';
+  let isMuted = false;
+  let isListening = false;
+  let isWakeEnabled = false;
+  function readWakeWordToken() {
+    try {
+      const raw = getComputedStyle(document.documentElement).getPropertyValue('--wake-word').trim();
+      const unquoted = raw.replace(/^['"]|['"]$/g, '').trim();
+      if (unquoted) return unquoted;
+    } catch (_) {}
+    return '你好，小N';
+  }
+  let wakeWord = (() => {
+    try { return localStorage.getItem('orb_wake_word') || readWakeWordToken(); }
+    catch (_) { return readWakeWordToken(); }
+  })();
+  let activeConfirmId = null;
+  let confirmBusy = false;
+  let lastSendAt = 0;
+  let thinkTimer = null;
+  let isComposing = false;
+  let lastFullReply = '';
+  let dragStrategy = 'setpos';
+  let isDragging = false;
+  let nativeStartSent = false;
+  const dragStart = { lastSx: 0, lastSy: 0 };
+
+  function hasWebView2() {
+    return typeof window !== 'undefined' && window.chrome && window.chrome.webview && typeof window.chrome.webview.postMessage === 'function';
+  }
+  function postToHost(payload) {
+    if (hasWebView2()) {
+      try { window.chrome.webview.postMessage(payload); } catch (_) {}
+    }
+  }
+
+  try {
+    const saved = JSON.parse(localStorage.getItem('orb_ai_model') || 'null');
+    if (saved && AI_PROVIDERS[saved.provider]) {
+      selectedProvider = saved.provider;
+      selectedModel = saved.model || AI_PROVIDERS[saved.provider].models[0];
+    }
+    if (localStorage.getItem('orb_tts_muted') === '1') isMuted = true;
+    if (localStorage.getItem('orb_wake_enabled') === '1') isWakeEnabled = true;
+  } catch (_) {}
+
+  function saveModelChoice() {
+    try { localStorage.setItem('orb_ai_model', JSON.stringify({ provider: selectedProvider, model: selectedModel })); } catch (_) {}
+  }
+  function updateModelPill() {
+    const info = AI_PROVIDERS[selectedProvider] || AI_PROVIDERS.google;
+    modelPill.textContent = `${info.label} · ${selectedModel} ▾`;
+  }
+  function renderModelOptions() {
+    const info = AI_PROVIDERS[selectedProvider] || AI_PROVIDERS.google;
+    modelSelect.innerHTML = '';
+    info.models.forEach(m => {
+      const opt = document.createElement('option'); opt.value = m; opt.textContent = m;
+      modelSelect.appendChild(opt);
+    });
+    if (!info.models.includes(selectedModel)) selectedModel = info.models[0];
+    modelSelect.value = selectedModel;
+    updateModelPill();
+  }
+  function renderProviderOptions() {
+    providerSelect.innerHTML = '';
+    Object.entries(AI_PROVIDERS).forEach(([k, v]) => {
+      const opt = document.createElement('option'); opt.value = k; opt.textContent = v.label;
+      providerSelect.appendChild(opt);
+    });
+    if (!AI_PROVIDERS[selectedProvider]) selectedProvider = Object.keys(AI_PROVIDERS)[0];
+    providerSelect.value = selectedProvider;
+    renderModelOptions();
+  }
+  function setProviders(map) { if (map && typeof map === 'object') { AI_PROVIDERS = map; renderProviderOptions(); } }
+  function setModel(provider, model) {
+    if (!AI_PROVIDERS[provider]) return;
+    selectedProvider = provider; providerSelect.value = provider;
+    if (model && !AI_PROVIDERS[provider].models.includes(model)) AI_PROVIDERS[provider].models.unshift(model);
+    selectedModel = model || AI_PROVIDERS[provider].models[0];
+    renderModelOptions(); saveModelChoice();
+  }
+
+  function setState(next, message) {
+    if (!STATE_LABELS[next]) return;
+    clearTimeout(thinkTimer);
+    currentState = next;
+    body.setAttribute('data-state', next);
+    chatStateText.textContent = STATE_LABELS[next];
+    if (message) setReply(message);
+    if (next === 'think') {
+      thinkTimer = setTimeout(() => {
+        if (currentState === 'think') setState('error', '响应超时，请检查网络或重试。');
+      }, 45000);
+    }
+  }
+  function applyMuteUI() {
+    btnToggleMute.classList.toggle('muted', isMuted);
+    iconSpeakerOn.style.display = isMuted ? 'none' : 'block';
+    iconSpeakerOff.style.display = isMuted ? 'block' : 'none';
+    btnToggleMute.title = isMuted ? '已静音（点击恢复播报）' : '播报开启（点击静音）';
+  }
+  function stopSpeak() {
+    if (currentState === 'speak') setState('idle');
+  }
+  function setMuted(m) {
+    isMuted = Boolean(m);
+    try { localStorage.setItem('orb_tts_muted', isMuted ? '1' : '0'); } catch (_) {}
+    if (isMuted) stopSpeak();
+    applyMuteUI();
+    postToHost({ type: 'tts_mute', muted: isMuted });
+  }
+  function applyWakeUI() {
+    btnWakeSwitch.classList.toggle('on', isWakeEnabled);
+    btnMic.classList.toggle('wake-on', isWakeEnabled && !isListening);
+    wakeStateHint.textContent = isListening ? '正在聆听...' : (isWakeEnabled ? `唤醒中: ${wakeWord}` : '唤醒已关');
+    wakeLabel.textContent = `语音唤醒（${wakeWord}）`;
+    if (chatInput) chatInput.placeholder = `输入指令或说「${wakeWord}」...`;
+  }
+  function setWakeWord(word) {
+    const clean = String(word || '').replace(/^['"]|['"]$/g, '').trim();
+    if (!clean) return;
+    wakeWord = clean;
+    document.documentElement.style.setProperty('--wake-word', `"${clean}"`);
+    try { localStorage.setItem('orb_wake_word', clean); } catch (_) {}
+    applyWakeUI();
+    postToHost({ type: 'wake_word_change', wakeWord });
+  }
+  function setWakeEnabled(en, word) {
+    if (word) wakeWord = word;
+    isWakeEnabled = Boolean(en);
+    try { localStorage.setItem('orb_wake_enabled', isWakeEnabled ? '1' : '0'); } catch (_) {}
+    applyWakeUI();
+    postToHost({ type: 'wake_toggle', enabled: isWakeEnabled, wakeWord });
+  }
+  function setListening(on) {
+    const next = Boolean(on);
+    if (next === isListening) return;
+    isListening = next;
+    btnMic.classList.toggle('listening', isListening);
+    if (isListening) {
+      if (currentState === 'speak') {
+        stopSpeak();
+        stateBeforeListen = 'idle';
+        postToHost({ type: 'tts_stop', reason: 'barge_in' });
+      } else if (currentState !== 'listen') {
+        stateBeforeListen = currentState;
+      }
+      setState('listen');
+    } else if (currentState === 'listen') {
+      setState((stateBeforeListen === 'listen' || stateBeforeListen === 'speak') ? 'idle' : stateBeforeListen);
+    }
+    applyWakeUI();
+  }
+
+  function setToolStatus(info) {
+    if (!info) { toolPill.classList.remove('visible', 'done', 'error', 'expanded'); return; }
+    toolName.textContent = info.name || 'MCP 工具';
+    const st = info.status || 'running';
+    toolStatus.textContent = st === 'done' ? '完成' : (st === 'error' ? '失败' : '执行中');
+    toolDetail.textContent = info.detail || '';
+    toolPill.classList.remove('done', 'error');
+    if (st === 'done' || st === 'error') toolPill.classList.add(st);
+    toolPill.classList.add('visible');
+  }
+  function setQuickChips(items) {
+    quickRow.innerHTML = '';
+    if (!Array.isArray(items) || items.length === 0) { quickRow.classList.add('hidden'); return; }
+    items.slice(0, 6).forEach(item => {
+      const label = typeof item === 'string' ? item : (item.label || item.cmd || '');
+      const cmd = typeof item === 'string' ? item : (item.cmd || item.label || '');
+      if (!label) return;
+      const btn = document.createElement('button');
+      btn.type = 'button'; btn.className = 'chip'; btn.textContent = label;
+      btn.addEventListener('click', () => sendCommand(cmd));
+      quickRow.appendChild(btn);
+    });
+    if (!replyBox.classList.contains('visible') && !confirmCard.classList.contains('visible')) {
+      quickRow.classList.remove('hidden');
+    }
+  }
+  function setReply(summary, fullDetail) {
+    if (!summary) {
+      replyBox.classList.remove('visible');
+      if (quickRow.children.length > 0) quickRow.classList.remove('hidden');
+      lastFullReply = ''; return;
+    }
+    lastFullReply = fullDetail || summary;
+    replyText.textContent = summary;
+    replyBox.classList.add('visible');
+    quickRow.classList.add('hidden');
+  }
+  function showConfirm(cfg) {
+    if (!cfg) {
+      activeConfirmId = null;
+      confirmBusy = false;
+      btnApprove.disabled = false;
+      btnDismiss.disabled = false;
+      confirmCard.classList.remove('visible');
+      return;
+    }
+    activeConfirmId = cfg.id || 'default';
+    confirmBusy = false;
+    btnApprove.disabled = false;
+    btnDismiss.disabled = false;
+    confirmTitle.textContent = cfg.title || '需要确认操作';
+    confirmSummary.textContent = cfg.summary || '';
+    btnApprove.textContent = cfg.confirmText || '确认执行';
+    btnDismiss.textContent = cfg.cancelText || '取消';
+    confirmCard.classList.add('visible');
+    quickRow.classList.add('hidden');
+    setState(cfg.urgent ? 'attention' : 'await');
+  }
+
+  function sendCommand(text) {
+    const t = (text || '').trim().slice(0, 2000);
+    if (!t) return;
+    const now = Date.now();
+    if (now - lastSendAt < 500) return;
+    lastSendAt = now;
+    chatInput.value = '';
+    if (isListening) setListening(false);
+    if (confirmCard.classList.contains('visible')) showConfirm(null);
+    setState('think');
+    quickRow.classList.add('hidden');
+    postToHost({ type: 'chat', text: t, provider: selectedProvider, model: selectedModel });
+  }
+
+  // Independent Panel OS Window Drag (keeps pointerCapture for SetWindowPos!)
+  dragHeader.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('button')) return;
+    isDragging = true;
+    nativeStartSent = false;
+    dragStart.lastSx = e.screenX; dragStart.lastSy = e.screenY;
+    dragHeader.classList.add('dragging');
+    try { dragHeader.setPointerCapture(e.pointerId); } catch (_) {}
+  });
+  dragHeader.addEventListener('pointermove', (e) => {
+    if (!isDragging) return;
+    if (!nativeStartSent) {
+      nativeStartSent = true;
+      if (dragStrategy === 'native_caption') {
+        try { dragHeader.releasePointerCapture(e.pointerId); } catch (_) {}
+      }
+      postToHost({ type: 'window_drag_start', window: 'panel', strategy: dragStrategy, screenX: Math.round(e.screenX), screenY: Math.round(e.screenY) });
+    }
+    postToHost({
+      type: 'window_drag_move', window: 'panel',
+      screenX: Math.round(e.screenX), screenY: Math.round(e.screenY),
+      dx: Math.round(e.screenX - dragStart.lastSx), dy: Math.round(e.screenY - dragStart.lastSy)
+    });
+    dragStart.lastSx = e.screenX; dragStart.lastSy = e.screenY;
+  });
+  function stopDrag(e) {
+    if (!isDragging) return;
+    isDragging = false;
+    dragHeader.classList.remove('dragging');
+    try { dragHeader.releasePointerCapture(e.pointerId); } catch (_) {}
+    postToHost({ type: 'window_drag_end', window: 'panel', screenX: Math.round(e.screenX), screenY: Math.round(e.screenY) });
+  }
+  dragHeader.addEventListener('pointerup', stopDrag);
+  dragHeader.addEventListener('pointercancel', stopDrag);
+  dragHeader.addEventListener('lostpointercapture', stopDrag);
+  window.addEventListener('blur', stopDrag);
+
+  // Controls
+  function toggleSettings() {
+    const open = settingsDrawer.classList.toggle('open');
+    document.getElementById('btnToggleSettings').classList.toggle('active', open);
+  }
+  document.getElementById('btnToggleSettings').addEventListener('click', toggleSettings);
+  modelPill.addEventListener('click', toggleSettings);
+  btnToggleMute.addEventListener('click', () => setMuted(!isMuted));
+  btnWakeSwitch.addEventListener('click', () => setWakeEnabled(!isWakeEnabled));
+  document.getElementById('btnOpenMain').addEventListener('click', () => postToHost({ type: 'open_detail', action: 'main' }));
+  document.getElementById('btnClosePanel').addEventListener('click', () => postToHost({ type: 'hide_panel' }));
+  toolPill.addEventListener('click', () => toolPill.classList.toggle('expanded'));
+  chatInput.addEventListener('compositionstart', () => { isComposing = true; });
+  chatInput.addEventListener('compositionend', () => { isComposing = false; });
+  chatInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (isComposing || e.isComposing || e.keyCode === 229)) {
+      e.preventDefault();
+    }
+  });
+  chatForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (isComposing) return;
+    sendCommand(chatInput.value);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (isListening) { setListening(false); postToHost({ type: 'voice_input_stop', wakeWord }); }
+    else if (currentState === 'speak') { stopSpeak(); postToHost({ type: 'tts_stop', reason: 'esc' }); }
+    else if (settingsDrawer.classList.contains('open')) { toggleSettings(); }
+    else { postToHost({ type: 'hide_panel' }); }
+  });
+  providerSelect.addEventListener('change', () => {
+    selectedProvider = providerSelect.value; renderModelOptions(); saveModelChoice();
+    postToHost({ type: 'model_change', provider: selectedProvider, model: selectedModel });
+  });
+  modelSelect.addEventListener('change', () => {
+    selectedModel = modelSelect.value; updateModelPill(); saveModelChoice();
+    postToHost({ type: 'model_change', provider: selectedProvider, model: selectedModel });
+  });
+  btnMic.addEventListener('click', () => {
+    const next = !isListening;
+    setListening(next);
+    postToHost({ type: next ? 'voice_input_start' : 'voice_input_stop', wakeWord });
+  });
+  btnMic.addEventListener('contextmenu', (e) => { e.preventDefault(); setWakeEnabled(!isWakeEnabled); });
+  btnApprove.addEventListener('click', () => {
+    if (confirmBusy) return;
+    confirmBusy = true;
+    btnApprove.disabled = true;
+    btnDismiss.disabled = true;
+    const id = activeConfirmId; showConfirm(null); setState('think', '正在执行确认的操作...');
+    postToHost({ type: 'decision', id, action: 'approve' });
+  });
+  btnDismiss.addEventListener('click', () => {
+    if (confirmBusy) return;
+    confirmBusy = true;
+    btnApprove.disabled = true;
+    btnDismiss.disabled = true;
+    const id = activeConfirmId; showConfirm(null); setState('idle');
+    postToHost({ type: 'decision', id, action: 'dismiss' });
+  });
+  document.getElementById('btnCopyReply').addEventListener('click', () => {
+    const text = lastFullReply || replyText.textContent || '';
+    if (!text) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).catch(() => {});
+    else { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); } catch (_) {} document.body.removeChild(ta); }
+    const b = document.getElementById('btnCopyReply'); b.textContent = '已复制';
+    setTimeout(() => { b.textContent = '复制'; }, 1200);
+  });
+  document.getElementById('btnExpandDetail').addEventListener('click', () => {
+    postToHost({ type: 'open_detail', action: 'reply', text: lastFullReply || replyText.textContent });
+  });
+
+  const panelCard = document.querySelector('.panel-card');
+  let lastReportedH = 0;
+  function reportPanelSize() {
+    if (!panelCard) return;
+    const h = Math.min(440, Math.max(96, Math.ceil(panelCard.getBoundingClientRect().height)));
+    const w = Math.ceil(panelCard.getBoundingClientRect().width) || window.innerWidth || 360;
+    if (Math.abs(h - lastReportedH) < 2) return;
+    lastReportedH = h;
+    postToHost({ type: 'panel_resize', width: w, height: h });
+  }
+  if (typeof ResizeObserver !== 'undefined' && panelCard) {
+    new ResizeObserver(() => requestAnimationFrame(reportPanelSize)).observe(panelCard);
+  }
+  function setTheme(tokens) {
+    if (!tokens || typeof tokens !== 'object') return;
+    const allowed = [
+      '--panel-bg', '--panel-surface', '--panel-surface-hover', '--panel-border',
+      '--panel-input-bg', '--panel-option-bg', '--panel-radius', '--panel-shadow',
+      '--text-main', '--text-muted', '--wake-word'
+    ];
+    for (const key of allowed) {
+      if (typeof tokens[key] === 'string' && tokens[key].trim()) {
+        if (key === '--wake-word') { setWakeWord(tokens[key]); } else { document.documentElement.style.setProperty(key, tokens[key].trim()); }
+      }
+    }
+  }
+
+  window.Panel = {
+    setState,
+    setTheme,
+    getPreferredSize: () => ({
+      width: panelCard ? Math.ceil(panelCard.getBoundingClientRect().width) : 360,
+      height: panelCard ? Math.min(440, Math.max(96, Math.ceil(panelCard.getBoundingClientRect().height))) : 126
+    }),
+    setProviders,
+    setModel,
+    getModel: () => ({ provider: selectedProvider, model: selectedModel }),
+    setQuickChips,
+    setToolStatus,
+    setReply,
+    clearReply: () => setReply(''),
+    showConfirm,
+    stopSpeak,
+    setMuted,
+    setWakeEnabled,
+    setWakeWord,
+    setListening,
+    focusInput: () => setTimeout(() => chatInput.focus(), 60),
+    setDragStrategy: (strategy) => { dragStrategy = (strategy === 'native_caption' ? 'native_caption' : 'setpos'); },
+    handleMessage: (msg) => {
+      if (!msg || typeof msg !== 'object') return;
+      if (msg.type === 'state') setState(msg.state, msg.message);
+      if (msg.type === 'providers') setProviders(msg.providers);
+      if (msg.type === 'chips') setQuickChips(msg.items);
+      if (msg.type === 'tool') setToolStatus(msg.tool);
+      if (msg.type === 'reply') setReply(msg.summary, msg.detail);
+      if (msg.type === 'confirm') showConfirm(msg.confirm);
+      if (msg.type === 'listening') setListening(msg.active);
+      if (msg.type === 'mute') setMuted(msg.muted);
+      if (msg.type === 'stop_speak') stopSpeak();
+      if (msg.type === 'theme' && msg.tokens) setTheme(msg.tokens);
+      if (msg.type === 'wake_word' && msg.wakeWord) setWakeWord(msg.wakeWord);
+    }
+  };
+
+  renderProviderOptions();
+  applyMuteUI();
+  applyWakeUI();
+  setState('idle');
+  requestAnimationFrame(reportPanelSize);
+  postToHost({ type: 'chips_request', context: 'open', provider: selectedProvider, model: selectedModel });
+})();
+</script>
+</body>
+</html>

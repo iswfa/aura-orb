@@ -1,0 +1,62 @@
+{
+  "name": "aura-orb",
+  "version": "2.2.0",
+  "description": "Zero-dependency organic iridescent floating halo orb & independent MCP command bar for AI desktop assistants (Pure Go+WebView2, Wails v3, Electron, Tauri, Web). Ships Dual-Window (orb.html + panel.html) and Single-Window builds with 7 states, auto edge-snap morphing, dynamic-height left-docked panel, theme & wake-word CSS tokens, dynamic AI chips, MCP tool/confirm cards, and node-edge-tts bridge.",
+  "main": "aura-orb-embed.html",
+  "exports": {
+    ".": "./aura-orb-embed.html",
+    "./orb": "./orb.html",
+    "./panel": "./panel.html",
+    "./embed": "./aura-orb-embed.html",
+    "./demo": "./iridescent-orb.html",
+    "./porting-guide": "./orb-webview2-porting-guide.md",
+    "./pure-webview2-guide": "./go-webview2-pure-integration.md"
+  },
+  "files": [
+    "orb.html",
+    "panel.html",
+    "aura-orb-embed.html",
+    "iridescent-orb.html",
+    "orb-webview2-porting-guide.md",
+    "go-webview2-pure-integration.md",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "floating-orb",
+    "ai-assistant",
+    "mcp",
+    "command-bar",
+    "dual-window",
+    "iridescent",
+    "glow",
+    "halo",
+    "aurora",
+    "particle",
+    "canvas",
+    "webview2",
+    "go-webview2",
+    "wails",
+    "wails-v3",
+    "electron",
+    "tauri",
+    "desktop-widget",
+    "floating-button",
+    "edge-snap",
+    "voice-assistant",
+    "wake-word",
+    "design-tokens",
+    "node-edge-tts",
+    "tts",
+    "ai-chat",
+    "model-selector",
+    "zero-dependency",
+    "html",
+    "css"
+  ],
+  "license": "MIT",
+  "author": {
+    "name": "李星星",
+    "url": "https://dabangui.com"
+  }
+}
