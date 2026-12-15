@@ -49,6 +49,14 @@ npm install aura-orb
 
 ---
 
+## 🔗 相关地址
+
+| 渠道 | 地址 |
+|---|---|
+| **官网作品页**（含 6 张状态演示图） | https://www.dabangui.com/app/aura-orb/ |
+| **npm 包** | https://www.npmjs.com/package/aura-orb |
+| **GitHub 源码** | https://github.com/dabangui/aura-orb |
+
 ## 👤 作者
 
 **李星星**
