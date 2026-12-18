@@ -15,6 +15,7 @@
     --panel-surface: rgba(255, 255, 255, 0.055);
     --panel-surface-hover: rgba(255, 255, 255, 0.11);
     --panel-border: rgba(255, 255, 255, 0.12);
+    --user-bubble-bg: rgba(56, 189, 248, 0.14);
     --panel-input-bg: rgba(0, 0, 0, 0.34);
     --panel-option-bg: #0d1224;
     --panel-radius: 16px;
@@ -593,34 +594,54 @@
     border-color: rgba(255, 255, 255, 0.22);
   }
 
-  /* Reply Summary Area (compact 1-3 lines, with copy / expand actions) */
+  /* User Message Bubble (borderless right-aligned) */
+  .user-bubble-row { display: none; justify-content: flex-end; margin-bottom: 8px; }
+  .user-bubble-row.visible { display: flex; }
+  .user-bubble {
+    max-width: 86%;
+    background: var(--user-bubble-bg);
+    border: none;
+    color: var(--text-main);
+    border-radius: 14px 14px 4px 14px;
+    padding: 6px 11px;
+    font-size: 12px;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    word-break: break-word;
+    user-select: text;
+  }
+
+  /* AI Reply (borderless prose directly on panel background) */
   .reply-box {
     display: none;
-    background: var(--panel-surface);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    border-radius: 12px;
-    padding: 8px 10px;
+    background: transparent;
+    border: none;
+    border-radius: 0;
+    padding: 2px 2px 4px;
     margin-bottom: 8px;
   }
   .reply-box.visible { display: block; }
   .reply-text {
     font-size: 12.5px;
-    line-height: 1.5;
+    line-height: 1.55;
     color: var(--text-main);
-    max-height: 82px;
+    max-height: 120px;
     overflow-y: auto;
     white-space: pre-wrap;
     word-break: break-word;
+    user-select: text;
   }
   .reply-actions {
     display: flex;
     align-items: center;
     justify-content: flex-end;
     gap: 8px;
-    margin-top: 6px;
-    padding-top: 5px;
-    border-top: 1px solid rgba(255, 255, 255, 0.06);
+    margin-top: 4px;
+    opacity: 0.72;
+    transition: opacity 0.16s ease;
   }
+  .reply-box:hover .reply-actions { opacity: 1; }
+  .reply-actions.hidden { display: none; }
   .text-action {
     border: none;
     background: transparent;
@@ -899,6 +920,9 @@
       </div>
     </div>
 
+    <!-- User Message Bubble -->
+    <div class="user-bubble-row" id="userBubbleRow"><div class="user-bubble" id="userBubble"></div></div>
+
     <!-- MCP Tool Execution Pill -->
     <div class="tool-pill" id="toolPill" title="点击展开/收起详情">
       <div class="tool-pill-head">
@@ -982,7 +1006,10 @@
   const toolName = document.getElementById('toolName');
   const toolStatus = document.getElementById('toolStatus');
   const toolDetail = document.getElementById('toolDetail');
+  const userBubbleRow = document.getElementById('userBubbleRow');
+  const userBubble = document.getElementById('userBubble');
   const replyBox = document.getElementById('replyBox');
+  const replyActions = document.getElementById('replyActions');
   const replyText = document.getElementById('replyText');
   const confirmCard = document.getElementById('confirmCard');
   const confirmTitle = document.getElementById('confirmTitle');
@@ -1238,6 +1265,15 @@
     }
     if (isChatOpen) requestAnimationFrame(positionChat);
   }
+  let lastConfirmTitle = '';
+  function setUserMessage(text) {
+    const clean = (text || '').trim();
+    if (!clean) { userBubbleRow.classList.remove('visible'); userBubble.textContent = ''; return; }
+    userBubble.textContent = clean;
+    userBubbleRow.classList.add('visible');
+    quickRow.classList.add('hidden');
+    if (isChatOpen) requestAnimationFrame(positionChat);
+  }
   function setReply(summary, fullDetail) {
     if (!summary) {
       replyBox.classList.remove('visible');
@@ -1248,7 +1284,26 @@
     lastFullReply = fullDetail || summary;
     replyText.textContent = summary;
     replyBox.classList.add('visible');
+    if (replyActions) {
+      const hasBody = (fullDetail && fullDetail !== summary) || summary.length >= 24;
+      replyActions.classList.toggle('hidden', !hasBody);
+    }
     quickRow.classList.add('hidden');
+    if (isChatOpen) requestAnimationFrame(positionChat);
+  }
+  function resolveConfirm(status, labelOverride) {
+    confirmCard.classList.add('visible', 'resolved');
+    confirmCard.classList.remove('expanded', 'approved');
+    if (status === 'approved') {
+      confirmCard.classList.add('approved');
+      confirmTitle.textContent = labelOverride || `✓ 已确认执行 · ${lastConfirmTitle || '操作'}`;
+    } else {
+      confirmTitle.textContent = labelOverride || `✕ 已取消 · ${lastConfirmTitle || '操作'}`;
+    }
+    activeConfirmId = null;
+    confirmBusy = false;
+    btnApprove.disabled = false;
+    btnDismiss.disabled = false;
     if (isChatOpen) requestAnimationFrame(positionChat);
   }
   function showConfirm(cfg) {
@@ -1257,14 +1312,16 @@
       confirmBusy = false;
       btnApprove.disabled = false;
       btnDismiss.disabled = false;
-      confirmCard.classList.remove('visible');
+      confirmCard.classList.remove('visible', 'resolved', 'approved', 'expanded');
       return;
     }
     activeConfirmId = cfg.id || 'default';
+    lastConfirmTitle = cfg.title || '需要确认操作';
     confirmBusy = false;
     btnApprove.disabled = false;
     btnDismiss.disabled = false;
-    confirmTitle.textContent = cfg.title || '需要确认操作';
+    confirmCard.classList.remove('resolved', 'approved', 'expanded');
+    confirmTitle.textContent = lastConfirmTitle;
     confirmSummary.textContent = cfg.summary || '';
     btnApprove.textContent = cfg.confirmText || '确认执行';
     btnDismiss.textContent = cfg.cancelText || '取消';
@@ -1565,15 +1622,15 @@
     if (confirmBusy) return;
     confirmBusy = true; btnApprove.disabled = true; btnDismiss.disabled = true;
     const id = activeConfirmId;
-    showConfirm(null);
-    setState('think', '正在执行确认的操作...');
+    resolveConfirm('approved');
+    setState('think');
     postToHost({ type: 'decision', id, action: 'approve' });
   });
   btnDismiss.addEventListener('click', () => {
     if (confirmBusy) return;
     confirmBusy = true; btnApprove.disabled = true; btnDismiss.disabled = true;
     const id = activeConfirmId;
-    showConfirm(null);
+    resolveConfirm('dismissed');
     setState('idle');
     postToHost({ type: 'decision', id, action: 'dismiss' });
   });
@@ -1756,10 +1813,12 @@
     setListening,
     setToolStatus,
     setReply,
-    clearReply: () => setReply(''),
+    setUserMessage,
+    resolveConfirm,
+    clearReply: () => { setReply(''); setUserMessage(''); },
     setTheme: (tokens) => {
       if (!tokens || typeof tokens !== 'object') return;
-      const allowed = ['--panel-bg','--panel-surface','--panel-surface-hover','--panel-border','--panel-input-bg','--panel-option-bg','--panel-radius','--panel-shadow','--text-main','--text-muted','--wake-word'];
+      const allowed = ['--panel-bg','--panel-surface','--panel-surface-hover','--panel-border','--user-bubble-bg','--panel-input-bg','--panel-option-bg','--panel-radius','--panel-shadow','--text-main','--text-muted','--wake-word'];
       for (const key of allowed) {
         if (typeof tokens[key] === 'string' && tokens[key].trim()) {
           if (key === '--wake-word') { setWakeWord(tokens[key]); } else { document.documentElement.style.setProperty(key, tokens[key].trim()); }

@@ -14,6 +14,7 @@
     --panel-surface: rgba(255, 255, 255, 0.055);
     --panel-surface-hover: rgba(255, 255, 255, 0.11);
     --panel-border: rgba(255, 255, 255, 0.12);
+    --user-bubble-bg: rgba(56, 189, 248, 0.14);
     --panel-input-bg: rgba(0, 0, 0, 0.34);
     --panel-option-bg: #0d1224;
     --panel-radius: 16px;
@@ -160,24 +161,51 @@
   }
   .tool-pill.expanded .tool-pill-detail { display: block; }
 
+  /* 用户消息：轻量右对齐无边框气泡 */
+  .user-bubble-row { display: none; justify-content: flex-end; margin-bottom: 8px; }
+  .user-bubble-row.visible { display: flex; }
+  .user-bubble {
+    max-width: 86%; background: var(--user-bubble-bg); border: none;
+    color: var(--text-main); border-radius: 14px 14px 4px 14px;
+    padding: 6px 11px; font-size: 12px; line-height: 1.45;
+    white-space: pre-wrap; word-break: break-word; user-select: text;
+  }
+
+  /* AI 回复：无边框、无底色纯排版，直接落在面板底色上 */
   .reply-box {
-    display: none; background: var(--panel-surface); border: 1px solid rgba(255, 255, 255, 0.08);
-    border-radius: 12px; padding: 8px 10px; margin-bottom: 8px;
+    display: none; background: transparent; border: none;
+    border-radius: 0; padding: 2px 2px 4px; margin-bottom: 8px;
   }
   .reply-box.visible { display: block; }
-  .reply-text { font-size: 12.5px; line-height: 1.5; color: var(--text-main); max-height: 110px; overflow-y: auto; white-space: pre-wrap; word-break: break-word; }
-  .reply-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; padding-top: 5px; border-top: 1px solid rgba(255,255,255,0.06); }
-  .text-action { border: none; background: transparent; color: var(--text-muted); font-size: 11px; cursor: pointer; padding: 1px 4px; border-radius: 5px; font-family: inherit; }
+  .reply-text { font-size: 12.5px; line-height: 1.55; color: var(--text-main); max-height: 140px; overflow-y: auto; white-space: pre-wrap; word-break: break-word; user-select: text; }
+  .reply-actions {
+    display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px;
+    opacity: 0.72; transition: opacity 0.16s ease;
+  }
+  .reply-box:hover .reply-actions { opacity: 1; }
+  .reply-actions.hidden { display: none; }
+  .text-action { border: none; background: transparent; color: var(--text-muted); font-size: 11px; cursor: pointer; padding: 1px 5px; border-radius: 5px; font-family: inherit; }
   .text-action:hover { color: var(--text-main); background: rgba(255,255,255,0.08); }
 
+  /* 确认卡：唯一保留边框的交互块；处理完折叠为一行状态条，点击可展开参数 */
   .confirm-card {
     display: none; background: rgba(251, 191, 36, 0.08); border: 1px solid rgba(251, 191, 36, 0.28);
     border-radius: 12px; padding: 8px 10px; margin-bottom: 8px;
   }
   .confirm-card.visible { display: block; }
-  .confirm-title { font-size: 12px; font-weight: 600; color: #fde68a; margin-bottom: 3px; }
-  .confirm-summary { font-size: 11.5px; line-height: 1.45; color: var(--text-main); margin-bottom: 8px; }
+  .confirm-card.resolved {
+    background: rgba(255, 255, 255, 0.04); border-color: rgba(255, 255, 255, 0.1);
+    padding: 6px 10px; cursor: pointer;
+  }
+  .confirm-card.resolved.approved { background: rgba(52, 211, 153, 0.07); border-color: rgba(52, 211, 153, 0.24); }
+  .confirm-title { font-size: 12px; font-weight: 600; color: #fde68a; margin-bottom: 3px; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .confirm-card.resolved .confirm-title { color: var(--text-muted); font-size: 11.5px; font-weight: 500; margin-bottom: 0; }
+  .confirm-card.resolved.approved .confirm-title { color: #6ee7b7; }
+  .confirm-summary { font-size: 11.5px; line-height: 1.45; color: var(--text-main); margin-bottom: 8px; white-space: pre-wrap; }
+  .confirm-card.resolved:not(.expanded) .confirm-summary { display: none; }
+  .confirm-card.resolved.expanded .confirm-summary { margin-top: 6px; margin-bottom: 0; padding-top: 6px; border-top: 1px solid rgba(255,255,255,0.08); color: var(--text-muted); }
   .confirm-btns { display: flex; gap: 7px; }
+  .confirm-card.resolved .confirm-btns { display: none; }
   .decision-btn {
     flex: 1; border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 9px; padding: 6px 10px;
     font-size: 11.5px; font-weight: 600; cursor: pointer; color: #fff;
@@ -268,6 +296,10 @@
           </div>
         </div>
 
+        <div class="user-bubble-row" id="userBubbleRow">
+          <div class="user-bubble" id="userBubble"></div>
+        </div>
+
         <div class="tool-pill" id="toolPill" title="点击展开/收起详情">
           <div class="tool-pill-head">
             <span class="tool-pill-name"><i class="tool-dot"></i><span id="toolName"></span></span>
@@ -341,7 +373,10 @@
   const toolName = document.getElementById('toolName');
   const toolStatus = document.getElementById('toolStatus');
   const toolDetail = document.getElementById('toolDetail');
+  const userBubbleRow = document.getElementById('userBubbleRow');
+  const userBubble = document.getElementById('userBubble');
   const replyBox = document.getElementById('replyBox');
+  const replyActions = replyBox.querySelector('.reply-actions');
   const replyText = document.getElementById('replyText');
   const confirmCard = document.getElementById('confirmCard');
   const confirmTitle = document.getElementById('confirmTitle');
@@ -543,6 +578,14 @@
       quickRow.classList.remove('hidden');
     }
   }
+  let lastConfirmTitle = '';
+  function setUserMessage(text) {
+    const clean = (text || '').trim();
+    if (!clean) { userBubbleRow.classList.remove('visible'); userBubble.textContent = ''; return; }
+    userBubble.textContent = clean;
+    userBubbleRow.classList.add('visible');
+    quickRow.classList.add('hidden');
+  }
   function setReply(summary, fullDetail) {
     if (!summary) {
       replyBox.classList.remove('visible');
@@ -552,7 +595,25 @@
     lastFullReply = fullDetail || summary;
     replyText.textContent = summary;
     replyBox.classList.add('visible');
+    if (replyActions) {
+      const hasBody = (fullDetail && fullDetail !== summary) || summary.length >= 24;
+      replyActions.classList.toggle('hidden', !hasBody);
+    }
     quickRow.classList.add('hidden');
+  }
+  function resolveConfirm(status, labelOverride) {
+    confirmCard.classList.add('visible', 'resolved');
+    confirmCard.classList.remove('expanded', 'approved');
+    if (status === 'approved') {
+      confirmCard.classList.add('approved');
+      confirmTitle.textContent = labelOverride || `✓ 已确认执行 · ${lastConfirmTitle || '操作'}`;
+    } else {
+      confirmTitle.textContent = labelOverride || `✕ 已取消 · ${lastConfirmTitle || '操作'}`;
+    }
+    activeConfirmId = null;
+    confirmBusy = false;
+    btnApprove.disabled = false;
+    btnDismiss.disabled = false;
   }
   function showConfirm(cfg) {
     if (!cfg) {
@@ -560,14 +621,16 @@
       confirmBusy = false;
       btnApprove.disabled = false;
       btnDismiss.disabled = false;
-      confirmCard.classList.remove('visible');
+      confirmCard.classList.remove('visible', 'resolved', 'approved', 'expanded');
       return;
     }
     activeConfirmId = cfg.id || 'default';
+    lastConfirmTitle = cfg.title || '需要确认操作';
     confirmBusy = false;
     btnApprove.disabled = false;
     btnDismiss.disabled = false;
-    confirmTitle.textContent = cfg.title || '需要确认操作';
+    confirmCard.classList.remove('resolved', 'approved', 'expanded');
+    confirmTitle.textContent = lastConfirmTitle;
     confirmSummary.textContent = cfg.summary || '';
     btnApprove.textContent = cfg.confirmText || '确认执行';
     btnDismiss.textContent = cfg.cancelText || '取消';
@@ -639,6 +702,7 @@
   document.getElementById('btnOpenMain').addEventListener('click', () => postToHost({ type: 'open_detail', action: 'main' }));
   document.getElementById('btnClosePanel').addEventListener('click', () => postToHost({ type: 'hide_panel' }));
   toolPill.addEventListener('click', () => toolPill.classList.toggle('expanded'));
+  confirmCard.addEventListener('click', (e) => { if (confirmCard.classList.contains('resolved') && !e.target.closest('button')) confirmCard.classList.toggle('expanded'); });
   chatInput.addEventListener('compositionstart', () => { isComposing = true; });
   chatInput.addEventListener('compositionend', () => { isComposing = false; });
   chatInput.addEventListener('keydown', (e) => {
@@ -677,7 +741,7 @@
     confirmBusy = true;
     btnApprove.disabled = true;
     btnDismiss.disabled = true;
-    const id = activeConfirmId; showConfirm(null); setState('think', '正在执行确认的操作...');
+    const id = activeConfirmId; resolveConfirm('approved'); setState('think');
     postToHost({ type: 'decision', id, action: 'approve' });
   });
   btnDismiss.addEventListener('click', () => {
@@ -685,7 +749,7 @@
     confirmBusy = true;
     btnApprove.disabled = true;
     btnDismiss.disabled = true;
-    const id = activeConfirmId; showConfirm(null); setState('idle');
+    const id = activeConfirmId; resolveConfirm('dismissed'); setState('idle');
     postToHost({ type: 'decision', id, action: 'dismiss' });
   });
   document.getElementById('btnCopyReply').addEventListener('click', () => {
@@ -716,7 +780,7 @@
   function setTheme(tokens) {
     if (!tokens || typeof tokens !== 'object') return;
     const allowed = [
-      '--panel-bg', '--panel-surface', '--panel-surface-hover', '--panel-border',
+      '--panel-bg', '--panel-surface', '--panel-surface-hover', '--panel-border', '--user-bubble-bg',
       '--panel-input-bg', '--panel-option-bg', '--panel-radius', '--panel-shadow',
       '--text-main', '--text-muted', '--wake-word'
     ];
@@ -739,8 +803,10 @@
     getModel: () => ({ provider: selectedProvider, model: selectedModel }),
     setQuickChips,
     setToolStatus,
+    setUserMessage,
     setReply,
-    clearReply: () => setReply(''),
+    clearReply: () => { setReply(''); setUserMessage(''); },
+    resolveConfirm,
     showConfirm,
     stopSpeak,
     setMuted,
@@ -755,7 +821,9 @@
       if (msg.type === 'providers') setProviders(msg.providers);
       if (msg.type === 'chips') setQuickChips(msg.items);
       if (msg.type === 'tool') setToolStatus(msg.tool);
+      if (msg.type === 'user_message') setUserMessage(msg.text);
       if (msg.type === 'reply') setReply(msg.summary, msg.detail);
+      if (msg.type === 'confirm_resolved') resolveConfirm(msg.status, msg.label);
       if (msg.type === 'confirm') showConfirm(msg.confirm);
       if (msg.type === 'listening') setListening(msg.active);
       if (msg.type === 'mute') setMuted(msg.muted);

@@ -6,7 +6,7 @@
 
 ---
 
-## ✨ 核心特性（v2.2.0）
+## ✨ 核心特性（v2.3.0）
 
 - **双窗口彻底解耦（推荐）**：
   - `orb.html`：固定 `160×160` 独立光球窗，永不缩放、零裁切、全桌面自由拖动；内置 **`detectNearestEdge(28)` 前端自动贴边融合**（拖离边缘自动恢复圆球）
@@ -17,6 +17,10 @@
   - 唤醒词 Token：`--wake-word`（默认 `"你好，小N"`），修改后自动联动设置抽屉标签、底部唤醒状态提示和输入框占位符，并持久化至 `localStorage`、向宿主上报 `wake_word_change`
   - 两种运行时修改方式：`window.Panel.setTheme({ '--panel-bg': '#111827', '--wake-word': '你好，小光' })` 或 `window.Panel.setWakeWord('你好，小光')`
   - 球体 7 态流光品牌色（`--c1/--c2/--c3`）不暴露给换肤接口，保持品牌标识统一
+- **消息层级去框化（v2.3.0 优化）**：
+  - **用户消息**：右对齐轻量无边框气泡（`--user-bubble-bg` Token，支持 `setTheme()` 换肤）
+  - **AI 回复**：直接印在面板底色上的无边框排版，短回执自动隐藏“复制/展开详情”
+  - **工具/确认卡**：唯一保留边框与语义色的交互块；点完确认/取消后自动折叠成**一行状态条**（点击可展开参数），不再多吐一条重复的 AI 回复卡片
 - **7 种有机状态动效**：`idle`（待机）、`listen`（聆听中 · 声呐波纹 + 3 颗收音光点）、`await`（等待确认）、`think`（思考 · 非正圆流光丝带）、`speak`（说话 · 5 根高跳声波柱）、`attention`（需要处理）、`error`（出错）。
 - **MCP + LLM + 语音闭环**：
   - 折叠式全宽 AI 厂商 / 模型下拉框 + 唤醒词开关
@@ -53,9 +57,9 @@ npm install aura-orb
 
 | 渠道 | 地址 |
 |---|---|
-| **官网作品页**（含 6 张状态演示图） | https://www.dabangui.com/app/aura-orb/ |
+| **官网作品页**（含界面演示与安装说明） | https://www.dabangui.com/app/aura-orb/ |
 | **npm 包** | https://www.npmjs.com/package/aura-orb |
-| **GitHub 源码** | https://github.com/dabangui/aura-orb |
+| **GitHub 源码** | https://github.com/iswfa/aura-orb |
 
 ## 👤 作者
 

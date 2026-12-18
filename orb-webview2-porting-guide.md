@@ -109,7 +109,7 @@ func snapOrbWindowToEdge(edge string, orbW, orbH int32, currentY, currentX int32
 用户/宿主可通过 CSS 覆写 `:root` 或运行时调用 `window.Panel.setTheme({...})` 修改面板配色：
 - `--panel-bg`（默认 `#0c101e`）
 - `--panel-surface` / `--panel-surface-hover`
-- `--panel-border`
+- `--panel-border` / `--user-bubble-bg`（用户无边框气泡底色）
 - `--panel-input-bg` / `--panel-option-bg`
 - `--panel-radius`（默认 `16px`）
 - `--panel-shadow`（透明 WebView2 默认 `none`）
@@ -133,7 +133,7 @@ func snapOrbWindowToEdge(edge string, orbW, orbH int32, currentY, currentX int32
 - `setProviders(map)` / `setModel(provider, model)` / `getModel()`
 - `setQuickChips([{ label, cmd }])`
 - `setToolStatus({ name, status, detail })`（`running | done | error | null`）
-- `setReply(summary, fullDetail)` / `clearReply()`
+- `setUserMessage(text)` / `setReply(summary, fullDetail)` / `clearReply()` / `resolveConfirm(status, labelOverride)`
 - `showConfirm({ id, title, summary, confirmText, cancelText, urgent })`
 - `stopSpeak()` / `setMuted(bool)` / `setWakeEnabled(bool, wakeWord)` / `setWakeWord(word)` / `setListening(bool)`
 - `focusInput()` / `setDragStrategy('setpos' | 'native_caption')`

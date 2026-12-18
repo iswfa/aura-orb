@@ -1,6 +1,6 @@
 {
   "name": "aura-orb",
-  "version": "2.2.1",
+  "version": "2.3.0",
   "description": "Zero-dependency organic iridescent floating halo orb & independent MCP command bar for AI desktop assistants (Pure Go+WebView2, Wails v3, Electron, Tauri, Web). Ships Dual-Window (orb.html + panel.html) and Single-Window builds with 7 states, auto edge-snap morphing, dynamic-height left-docked panel, theme & wake-word CSS tokens, dynamic AI chips, MCP tool/confirm cards, and node-edge-tts bridge.",
   "main": "aura-orb-embed.html",
   "exports": {
